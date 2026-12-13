@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Интерактивная линейная функция</title>
+<style>
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background-color: #f4f7f6;
+        color: #333;
+        margin: 0;
+        padding: 20px;
+        display: flex;
+        justify-content: center;
+    }
+    .container {
+        display: flex;
+        gap: 30px;
+        max-width: 1100px;
+        background: white;
+        padding: 25px;
+        border-radius: 15px;
+        box-shadow: 0 4px 15px rgba(0,0,0,0.1);
+    }
+    .controls {
+        flex: 1;
+        min-width: 300px;
+    }
+    .graph-area {
+        flex: 1.5;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+    }
+    h2 { margin-top: 0; color: #2c3e50; }
+    h3 { color: #2980b9; margin-bottom: 10px; border-bottom: 2px solid #eee; padding-bottom: 5px;}
+    
+    .param { margin-bottom: 15px; }
+    .param label { display: block; font-weight: bold; margin-bottom: 5px; font-size: 1.1em; }
+    .param input[type="range"] { width: 70%; vertical-align: middle; }
+    .param input[type="number"] { width: 60px; padding: 5px; text-align: center; font-size: 1em; border: 1px solid #ccc; border-radius: 5px; }
+    
+    .x-input-group { display: flex; gap: 10px; margin-bottom: 15px; align-items: center; }
+    .x-input-group input { flex: 1; padding: 8px; font-size: 1em; border: 1px solid #ccc; border-radius: 5px; }
+    
+    button {
+        padding: 8px 15px;
+        background-color: #2980b9;
+        color: white;
+        border: none;
+        border-radius: 5px;
+        cursor: pointer;
+        font-size: 0.95em;
+        transition: background 0.2s;
+    }
+    button:hover { background-color: #3498db; }
+    .btn-clear { background-color: #e74c3c; }
+    .btn-clear:hover { background-color: #c0392b; }
+
+    #calculation-log {
+        max-height: 250px;
+        overflow-y: auto;
+        background: #f8f9fa;
+        padding: 10px;
+        border-radius: 8px;
+        border: 1px solid #e9ecef;
+        font-size: 0.95em;
+    }
+    #calculation-log p {
+        margin: 5px 0;
+        padding: 5px;
+        background: white;
+        border-left: 3px solid #2ecc71;
+        border-radius: 3px;
+    }
+    
+    canvas {
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        background-color: #fff;
+    }
+</style>
+</head>
+<body>
+
+<div class="container">
+    <div class="controls">
+        <h2>Линейная функция: y = kx + b</h2>
+        
+        <div class="param">
+            <label>Угловой коэффициент k: <span id="k-val">1</span></label>
+            <input type="range" id="k-slider" min="-5" max="5" step="0.1" value="1">
+            <input type="number" id="k-input" value="1" step="0.1">
+        </div>
+        
+        <div class="param">
+            <label>Свободный член b: <span id="b-val">0</span></label>
+            <input type="range" id="b-slider" min="-5" max="5" step="0.1" value="0">
+            <input type="number" id="b-input" value="0" step="0.1">
+        </div>
+
+        <hr style="margin: 20px 0;">
+
+        <h3>Подставим значение X</h3>
+        <div class="x-input-group">
+            <input type="number" id="x-val" placeholder="Введите X (например, 2.5)" step="0.5">
+            <button id="add-point-btn">Найти Y</button>
+        </div>
+        <button id="clear-points-btn" class="btn-clear" style="width: 100%; margin-bottom: 15px;">Очистить все точки</button>
+        
+        <h3>История вычислений:</h3>
+        <div id="calculation-log">
+            <p style="color: #7f8c8d; border-left-color: #bdc3c7;">Здесь будут появляться ваши подстановки...</p>
+        </div>
+    </div>
+    
+    <div class="graph-area">
+        <canvas id="graphCanvas" width="550" height="550"></canvas>
+    </div>
+</div>
+
+<script>
+    const canvas = document.getElementById('graphCanvas');
+    const ctx = canvas.getContext('2d');
+    
+    // Настройки графика
+    const width = canvas.width;
+    const height = canvas.height;
+    const scale = 40; // пикселей на одну единицу
+    const originX = width / 2;
+    const originY = height / 2;
+
+    let k = 1;
+    let b = 0;
+    let points = [];
+
+    // Элементы управления
+    const kSlider = document.getElementById('k-slider');
+    const kInput = document.getElementById('k-input');
+    const kVal = document.getElementById('k-val');
+    
+    const bSlider = document.getElementById('b-slider');
+    const bInput = document.getElementById('b-input');
+    const bVal = document.getElementById('b-val');
+
+    const xValInput = document.getElementById('x-val');
+    const addPointBtn = document.getElementById('add-point-btn');
+    const clearPointsBtn = document.getElementById('clear-points-btn');
+    const logDiv = document.getElementById('calculation-log');
+
+    // Синхронизация ползунков и полей ввода
+    function setupSync(slider, input, valSpan, callback) {
+        slider.addEventListener('input', () => {
+            input.value = slider.value;
+            valSpan.textContent = slider.value;
+            callback(parseFloat(slider.value));
+        });
+        input.addEventListener('input', () => {
+            slider.value = input.value;
+            valSpan.textContent = input.value;
+            callback(parseFloat(input.value));
+        });
+    }
+
+    setupSync(kSlider, kInput, kVal, (val) => { k = val; draw(); });
+    setupSync(bSlider, bInput, bVal, (val) => { b = val; draw(); });
+
+    addPointBtn.addEventListener('click', () => {
+        let x = parseFloat(xValInput.value);
+        if (isNaN(x)) {
+            alert('Пожалуйста, введите числовое значение для X');
+            return;
+        }
+        let y = k * x + b;
+        points.push({ x: x, y: y });
+        
+        // Красивый вывод в лог
+        let logEntry = document.createElement('p');
+        logEntry.innerHTML = `При <b>x = ${x}</b>:<br>
+                              y = ${k} · (${x}) + ${b} = <b>${Number.isInteger(y) ? y : y.toFixed(2)}</b>`;
+        
+        // Убираем заглушку, если она есть
+        if (logDiv.querySelector('p[style]')) logDiv.innerHTML = '';
+        logDiv.prepend(logEntry);
+        
+        xValInput.value = '';
+        draw();
+    });
+
+    clearPointsBtn.addEventListener('click', () => {
+        points = [];
+        logDiv.innerHTML = '<p style="color: #7f8c8d; border-left-color: #bdc3c7;">Здесь будут появляться ваши подстановки...</p>';
+        draw();
+    });
+
+    // Функции отрисовки
+    function drawGrid() {
+        ctx.strokeStyle = '#ecf0f1';
+        ctx.lineWidth = 1;
+        
+        // Вертикальные линии
+        for (let x = -10; x <= 10; x++) {
+            let cx = originX + x * scale;
+            ctx.beginPath();
+            ctx.moveTo(cx, 0);
+            ctx.lineTo(cx, height);
+            ctx.stroke();
+        }
+        // Горизонтальные линии
+        for (let y = -10; y <= 10; y++) {
+            let cy = originY - y * scale;
+            ctx.beginPath();
+            ctx.moveTo(0, cy);
+            ctx.lineTo(width, cy);
+            ctx.stroke();
+        }
+    }
+
+    function drawAxes() {
+        ctx.strokeStyle = '#2c3e50';
+        ctx.lineWidth = 2;
+        ctx.font = '12px Arial';
+        ctx.fillStyle = '#2c3e50';
+
+        // Ось X
+        ctx.beginPath();
+        ctx.moveTo(0, originY);
+        ctx.lineTo(width, originY);
+        ctx.stroke();
+        // Стрелка X
+        ctx.beginPath();
+        ctx.moveTo(width - 10, originY - 5);
+        ctx.lineTo(width, originY);
+        ctx.lineTo(width - 10, originY + 5);
+        ctx.fill();
+        ctx.fillText('X', width - 15, originY - 10);
+
+        // Ось Y
+        ctx.beginPath();
+        ctx.moveTo(originX, height);
+        ctx.lineTo(originX, 0);
+        ctx.stroke();
+        // Стрелка Y
+        ctx.beginPath();
+        ctx.moveTo(originX - 5, 10);
+        ctx.lineTo(originX, 0);
+        ctx.lineTo(originX + 5, 10);
+        ctx.fill();
+        ctx.fillText('Y', originX + 10, 15);
+
+        // Подписи единиц
+        for (let i = -6; i <= 6; i++) {
+            if (i !== 0) {
+                let cx = originX + i * scale;
+                let cy = originY - i * scale;
+                
+                ctx.fillText(i, cx - 5, originY + 15);
+                ctx.fillText(i, originX + 5, cy + 4);
+                
+                // Засечки
+                ctx.beginPath();
+                ctx.moveTo(cx, originY - 3);
+                ctx.lineTo(cx, originY + 3);
+                ctx.moveTo(originX - 3, cy);
+                ctx.lineTo(originX + 3, cy);
+                ctx.stroke();
+            }
+        }
+        ctx.fillText('0', originX + 5, originY + 15);
+    }
+
+    function drawLine() {
+        ctx.strokeStyle = '#2980b9';
+        ctx.lineWidth = 3;
+        
+        // Считаем две точки для прямой, выходящие за пределы экрана
+        let x1 = -20, y1 = k * x1 + b;
+        let x2 = 20, y2 = k * x2 + b;
+        
+        let cx1 = originX + x1 * scale;
+        let cy1 = originY - y1 * scale;
+        let cx2 = originX + x2 * scale;
+        let cy2 = originY - y2 * scale;
+        
+        ctx.beginPath();
+        ctx.moveTo(cx1, cy1);
+        ctx.lineTo(cx2, cy2);
+        ctx.stroke();
+        
+        // Подпись функции
+        ctx.fillStyle = '#2980b9';
+        ctx.font = 'bold 16px Arial';
+        let text = `y = ${k}x + ${b}`;
+        if (b === 0) text = `y = ${k}x`;
+        if (k === 0) text = `y = ${b}`;
+        if (k === 1) text = text.replace('1x', 'x');
+        if (k === -1) text = text.replace('-1x', '-x');
+        
+        ctx.fillText(text, 10, 25);
+    }
+
+    function drawPoints() {
+        points.forEach(p => {
+            let cx = originX + p.x * scale;
+            let cy = originY - p.y * scale;
+            
+            // Пунктирные линии к осям
+            ctx.strokeStyle = 'rgba(231, 76, 60, 0.4)';
+            ctx.lineWidth = 1;
+            ctx.setLineDash([4, 4]);
+            
+            ctx.beginPath();
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(cx, originY); // к оси X
+            ctx.moveTo(cx, cy);
+            ctx.lineTo(originX, cy); // к оси Y
+            ctx.stroke();
+            ctx.setLineDash([]); // сбрасываем пунктир
+            
+            // Сама точка
+            ctx.fillStyle = '#e74c3c';
+            ctx.beginPath();
+            ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+            ctx.fill();
+            
+            // Подпись координат
+            ctx.fillStyle = '#c0392b';
+            ctx.font = 'bold 13px Arial';
+            let coordText = `(${p.x}; ${Number.isInteger(p.y) ? p.y : p.y.toFixed(1)})`;
+            ctx.fillText(coordText, cx + 8, cy - 8);
+        });
+    }
+
+    function draw() {
+        ctx.clearRect(0, 0, width, height);
+        drawGrid();
+        drawAxes();
+        drawLine();
+        drawPoints();
+    }
+
+    // Первоначальная отрисовка
+    draw();
+</script>
+
+</body>
+</html>
